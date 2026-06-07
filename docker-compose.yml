@@ -1,0 +1,27 @@
+services:
+
+  endpoint-monitor:
+    build: .
+    container_name: endpoint-monitor
+    ports: 
+    - "8000:8000"
+
+  prometheus:
+    image: prom/prometheus
+    container_name: prometheus
+    ports:
+     - "9090:9090"
+
+    volumes:
+    - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+
+    depends_on: 
+    - endpoint-monitor
+
+  grafana:
+    image: grafana/grafana-oss
+    container_name: grafana
+    ports:
+    - "3001:3000"
+    depends_on:
+    - prometheus
