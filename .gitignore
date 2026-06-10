@@ -5,7 +5,7 @@ __pycache__/
 
 .venv/
 venv/
-
+app.db
 .env
 
 .vscode/
@@ -14,3 +14,4 @@ grafana-data/
 prometheus-data/
 
 *.log
+

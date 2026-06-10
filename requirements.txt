@@ -1,2 +1,4 @@
 aiohttp
 prometheus_client
+fastapi
+uvicorn

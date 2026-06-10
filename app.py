@@ -3,16 +3,19 @@ import asyncio
 import aiohttp
 import signal
 
+from database import app_endpoints
+
 from prometheus_client import start_http_server
 from prometheus_client import Counter
 from prometheus_client import Histogram
 from prometheus_client import Gauge
 
+
 REQUESTS = Counter(
     "requests_total",
     "Total requests made",
     [
-    "company_id",
+    "company_name",
     "endpoint_name",
     "endpoint_url",
     "status",
@@ -23,79 +26,62 @@ REQUESTS = Counter(
 PAYLOAD_SIZE = Histogram(
     "payload_size_bytes",
     "Payload size in bytes",
-    ["company_id", "endpoint_name", "endpoint_url"]
+    ["company_name", "endpoint_name", "endpoint_url"]
 )
 
 LATENCY = Histogram(
     "request_latency_milliseconds",
     "Request latency in milliseconds",
-    ["company_id", "endpoint_name", "endpoint_url"],
+    ["company_name", "endpoint_name", "endpoint_url"],
     buckets=[10,25,50,75,100,250,500,1000,2500,5000]
 )
 
 ERRORS = Counter(
     "request_errors_total",
     "Total request errors",
-    ["company_id", "endpoint_name", "endpoint_url"]
+    ["company_name", "endpoint_name", "endpoint_url"]
 )
 
 LAST_PROBE_TIMESTAMP = Gauge(
     "last_probe_timestamp_seconds",
     "Last successful probe timestamp",
-    ["company_id", "endpoint_name", "endpoint_url"]
+    ["company_name", "endpoint_name", "endpoint_url"]
 )
 
-def genEndpoints():
-    endpoints = []
+endpoint_cache=[]
+async def reload_endpoints_once():
 
-    for i in range(1, 35):
-        endpoints.append({
-            "company_id": "httpbin",
-            "endpoint_name": f"httpbin_get_{i}",
-            "endpoint_url": "http://httpbin.org/get"
+    rows = app_endpoints()
+
+    new_cache = []
+
+    for row in rows:
+
+        new_cache.append({
+            "id": row[0],
+            "company_name": row[1],
+            "endpoint_name": row[2],
+            "endpoint_url": row[3],
+            "frequency_seconds": row[4]
         })
 
-    for i in range(1, 34):
-        endpoints.append({
-            "company_id": "github",
-            "endpoint_name": f"github_api_{i}",
-            "endpoint_url": "https://api.github.com"
-        })
+    endpoint_cache.clear()
+    endpoint_cache.extend(new_cache)
 
-    for i in range(1, 34):
-        endpoints.append({
-            "company_id": "jsonplaceholder",
-            "endpoint_name": f"posts_api_{i}",
-            "endpoint_url": "https://jsonplaceholder.typicode.com/posts"
-        })
-    
-    return endpoints
+    print(f"Reloaded {len(endpoint_cache)} endpoints")
 
-# endpoints = genEndpoints()
-# Uncomment for testing 
 
-endpoints = [
+async def reload_endpoints():
 
-    {
-        "company_id": "httpbin",
-        "endpoint_name": "httpbin_get",
-        "endpoint_url": "http://httpbin.org/get"
-    },
-
-    {
-        "company_id": "github",
-        "endpoint_name": "github_api",
-        "endpoint_url": "https://api.github.com"
-    },
-
-    {
-        "company_id": "jsonplaceholder",
-        "endpoint_name": "posts_api",
-        "endpoint_url": "https://jsonplaceholder.typicode.com/posts"
-    }
-
-]
-
+    while not shutdown_event.is_set():
+        await reload_endpoints_once()
+        try:
+            await asyncio.wait_for(
+            shutdown_event.wait(),
+            timeout=30
+            )
+        except asyncio.TimeoutError:
+            pass
 
 shutdown_event=asyncio.Event()
 
@@ -106,7 +92,7 @@ def shutdown():
     shutdown_event.set()
 
 async def probe(session,endpoint):
-    company_id = endpoint["company_id"]
+    company_name = endpoint["company_name"]
     endpoint_name = endpoint["endpoint_name"]
     endpoint_url = endpoint["endpoint_url"]
     try:
@@ -114,7 +100,7 @@ async def probe(session,endpoint):
         async with session.get(endpoint_url) as response:
 
             REQUESTS.labels(
-                company_id=company_id,
+                company_name=company_name,
                 endpoint_name=endpoint_name,
                 endpoint_url=endpoint_url,
                 status=str(response.status),
@@ -125,12 +111,12 @@ async def probe(session,endpoint):
             payload_size = len(content)
 
             PAYLOAD_SIZE.labels(
-                company_id=company_id,
+                company_name=company_name,
                 endpoint_name=endpoint_name,
                 endpoint_url=endpoint_url
             ).observe(payload_size)
 
-            print(f"Company: {company_id}")
+            print(f"Company: {company_name}")
             print(f"Endpoint: {endpoint_name}")
             print(f"URL: {endpoint_url}")
             print(f"Status: {response.status}" )
@@ -140,24 +126,24 @@ async def probe(session,endpoint):
             print(f"Latency: {latency_ms}" )
 
             LATENCY.labels(
-                company_id=company_id,
+                company_name=company_name,
                 endpoint_name=endpoint_name,
                 endpoint_url=endpoint_url
             ).observe(latency_ms)
 
             LAST_PROBE_TIMESTAMP.labels(
-                company_id=company_id,
+                company_name=company_name,
                 endpoint_name=endpoint_name,
                 endpoint_url=endpoint_url
             ).set(time.time())
 
     except Exception as e:
         ERRORS.labels(
-            company_id=company_id,
+            company_name=company_name,
             endpoint_name=endpoint_name,
             endpoint_url=endpoint_url
         ).inc()
-        print(f"Company: {company_id}")
+        print(f"Company: {company_name}")
         print(f"Endpoint: {endpoint_name}")
         print(f"URL: {endpoint_url}")
         print(f"ERROR: {e}")
@@ -168,16 +154,36 @@ async def probe(session,endpoint):
 
 async def main():
     print("Starting...")
+
+    loop = asyncio.get_running_loop()
+    try:
+        loop.add_signal_handler(
+            signal.SIGINT,
+            shutdown
+        )
+
+        loop.add_signal_handler(
+            signal.SIGTERM,
+            shutdown
+        )
+    except NotImplementedError:
+        pass
+
+
     start_http_server(8000)
     timeout = aiohttp.ClientTimeout(total=5)
 
-    
-
     async with aiohttp.ClientSession(timeout=timeout) as session:
+
+        await reload_endpoints_once()
+        reload_task = asyncio.create_task(
+            reload_endpoints()
+        )
+
         while not shutdown_event.is_set():
 
             tasks = []
-            for endpoint in endpoints:
+            for endpoint in endpoint_cache:
                 tasks.append(probe(session,endpoint))
                 
             cycle_start = time.perf_counter()
@@ -192,6 +198,12 @@ async def main():
                 )
             except asyncio.TimeoutError:
                 pass
+
+    reload_task.cancel()
+    try:
+        await reload_task
+    except asyncio.CancelledError:
+        pass
 
 
 try:

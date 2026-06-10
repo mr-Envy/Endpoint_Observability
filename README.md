@@ -1,209 +1,142 @@
-# Endpoint Observability Platform - Phase 1
+# Phase 2 – Dynamic Catalogue & Hot Reload
 
-## Project Overview
+## Overview
 
-This project implements an endpoint observability platform that continuously monitors a predefined set of HTTP endpoints and exports operational metrics to Prometheus for visualization in Grafana.
-
-The system performs asynchronous health checks every second and captures latency, availability, payload size, and request statistics for each monitored endpoint.
+Phase 2 replaces the static endpoint catalogue with a persistent SQLite-backed configuration system. Endpoints and companies can now be managed dynamically through a FastAPI-based Configuration API without restarting the monitoring service.
 
 ---
 
-## Objectives
+## Persistent Catalogue
 
-Phase 1 focuses on:
+Endpoint configuration is now stored in SQLite.
 
-* Endpoint monitoring
-* Metrics collection
-* Prometheus integration
-* Grafana dashboards
-* Dockerized deployment
+### Companies Table
+
+Stores company information.
+
+### Endpoints Table
+
+Stores monitored endpoint configuration including:
+
+* Company association
+* Endpoint name
+* Endpoint URL
+* Probe frequency
+
+Configuration persists across application restarts.
 
 ---
 
-## Architecture
+## Configuration API
+
+A FastAPI service provides CRUD operations for managing companies and endpoints.
+
+### Company Endpoints
+
+```http
+GET    /companies
+POST   /companies
+PUT    /companies/{company_id}
+DELETE /companies/{company_id}
+```
+
+### Endpoint Endpoints
+
+```http
+GET    /endpoints
+POST   /endpoints
+PUT    /endpoints/{endpoint_id}
+DELETE /endpoints/{endpoint_id}
+```
+
+Changes can be applied without redeploying or restarting the probe engine.
+
+---
+
+## Input Validation
+
+The API validates:
+
+* HTTP/HTTPS URL format
+* Duplicate endpoint URLs
+* Probe frequency range (1–3600 seconds)
+* Valid company references through foreign key constraints
+
+Invalid configurations are rejected before being stored.
+
+---
+
+## Audit Logging
+
+All configuration changes are recorded in the audit log.
+
+Each entry contains:
+
+* Actor
+* Action
+* Timestamp
+* Details
+
+Tracked actions:
+
+* CREATE_COMPANY
+* UPDATE_COMPANY
+* DELETE_COMPANY
+* CREATE_ENDPOINT
+* UPDATE_ENDPOINT
+* DELETE_ENDPOINT
+
+Audit logs are accessible through:
+
+```http
+GET /audit-logs
+```
+
+---
+
+## Hot Reload
+
+The monitoring engine automatically reloads endpoint configuration from SQLite every 30 seconds.
+
+Benefits:
+
+* No service restart required
+* New endpoints become active automatically
+* Deleted endpoints stop being probed automatically
+* Updated endpoint configurations are applied automatically
+
+Reload latency:
 
 ```text
-Endpoints
-    │
-    ▼
-Endpoint Monitor (Python + AsyncIO)
-    │
-    ▼
-Prometheus
-    │
-    ▼
-Grafana
+30 seconds
 ```
 
----
-
-## Technology Stack
-
-* Python 3.x
-* aiohttp
-* asyncio
-* Prometheus Client
-* Prometheus
-* Grafana
-* Docker
-* Docker Compose
+This satisfies the requirement of configuration propagation within 60 seconds.
 
 ---
 
-## Monitored Endpoints
+## Acceptance Validation
 
-Each endpoint contains:
+### Endpoint Addition
 
-* company_id
-* endpoint_name
-* endpoint_url
+✓ Endpoints added through the API appear in the monitoring engine without restart.
 
-Configured statically inside the application.
+✓ New metrics become available in Prometheus and Grafana within the required time window.
 
----
+### Endpoint Removal
 
-## Captured Metrics
+✓ Deleted endpoints stop being probed automatically.
 
-For every probe execution:
+✓ Removal propagates within the required time window.
 
-* Timestamp
-* HTTP Status Code
-* Reason Phrase
-* Response Latency (ms)
-* Payload Size (bytes)
-* Endpoint URL
-* Company ID
+### Configuration Management
 
-Metrics are exported through the Prometheus exporter endpoint.
+✓ CRUD operations supported for companies.
 
----
+✓ CRUD operations supported for endpoints.
 
-## Dashboards
+✓ Persistent storage implemented.
 
-### 1. P50 Latency Per Endpoint
+✓ Audit logging implemented.
 
-Displays median latency for each monitored endpoint.
-
-### 2. P95 Latency Per Endpoint
-
-Displays high-percentile latency for identifying performance spikes.
-
-### 3. Requests Per Second Heatmap
-
-Visualizes request throughput over time.
-
-### 4. Payload Size Distribution
-
-Histogram showing payload size distribution across endpoints.
-
-### 5. Error Rate Per Company
-
-Displays request failures grouped by company.
-
-### 6. Top N Slow Endpoints
-
-Table listing endpoints with highest observed latency.
-
----
-
-## Docker Deployment
-
-Build and start all services:
-
-```bash
-docker compose up --build
-```
-
-Stop services:
-
-```bash
-docker compose down
-```
-
----
-
-## Service Ports
-
-| Service          | Port |
-| ---------------- | ---- |
-| Endpoint Monitor | 8000 |
-| Prometheus       | 9090 |
-| Grafana          | 3001 |
-
----
-
-## Access URLs
-
-Metrics Endpoint:
-
-http://localhost:8000/metrics
-
-Prometheus:
-
-http://localhost:9090
-
-Grafana:
-
-http://localhost:3001
-
----
-
-## Grafana Dashboard Export
-
-Dashboard JSON is stored under:
-
-grafana/dashboards/
-
----
-
-## Graceful Shutdown
-
-The monitoring service handles termination signals and:
-
-* Stops accepting new probe cycles
-* Completes in-flight requests
-* Preserves exported metrics
-* Exits cleanly
-
----
-
-## Deliverables Completed in Phase 1
-
-* Endpoint Monitor Service
-* Prometheus Integration
-* Grafana Dashboards
-* Dockerfile
-* Docker Compose Deployment
-* Dashboard JSON Export
-
----
-
-## Performance Validation
-
-* Test Configuration:
-- 100 monitored endpoints
-- Probe interval: 1 second
-
-* Resource Usage:
-- CPU Usage: 9.5%
-- Memory Usage: 54 MB
-
-* Result:
-✓ Supports 100 endpoints
-✓ CPU below 30%
-✓ Memory below 250 MB
-✓ Async scheduler handled all probes successfully
-✓ Prometheus metrics exported correctly
-✓ Grafana dashboards populated successfully
-✓ Graceful shutdown implemented
-
----
-### Resource Usage Validation
-
-| Metric | Requirement | Observed |
-|----------|----------|----------|
-| CPU Usage | <= 30% | 9.5% |
-| Memory Usage | <= 250 MB | 54 MB |
-| Endpoints | >= 100 | 100 |
-
----
+✓ Input validation implemented.
