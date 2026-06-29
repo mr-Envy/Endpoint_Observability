@@ -5,13 +5,15 @@ DATABASE_NAME="app.db"
 
 def get_connection():
 
-    connection = sqlite3.connect(DATABASE_NAME)
+    connection = sqlite3.connect(DATABASE_NAME,check_same_thread=False)
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 def initialize_database():
     connection=get_connection()
     cursor=connection.cursor()
+
+    cursor.execute("PRAGMA journal_mode=WAL")
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS companies (
@@ -41,22 +43,48 @@ def initialize_database():
         )
     """)
 
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_endpoints_company
+    ON endpoints(company_id)
+    """)
+    
+    cursor.execute("""
+    CREATE INDEX IF NOT EXISTS idx_endpoints_url
+    ON endpoints(endpoint_url)
+    """)
+
+    cursor.execute(
+    """
+    CREATE INDEX IF NOT EXISTS idx_audit_id ON audit_logs(id DESC)
+    """
+    )
+
     connection.commit()
     connection.close()
 
 def create_company(name):
-    connection=get_connection()
-    cursor=connection.cursor()
 
-    cursor.execute(
-        """
-        INSERT INTO companies(name)
-        VALUES(?)
-        """,
-        (name,)
-    )
-    connection.commit()
-    connection.close()
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            INSERT INTO companies(name)
+            VALUES(?)
+            """,
+            (name,)
+        )
+
+        connection.commit()
+
+    except sqlite3.IntegrityError:
+        return False
+
+    finally:
+        connection.close()
+        return True
 
 def get_companies():
     connection=get_connection()
@@ -72,19 +100,59 @@ def get_companies():
 
     return companies
 
-def create_endpoint(company_id,endpoint_name,endpoint_url,frequency_seconds):
-    connection=get_connection()
-    cursor=connection.cursor()
+def create_endpoint(company_id, endpoint_name, endpoint_url, frequency_seconds):
 
-    cursor.execute(
-        """
-        INSERT INTO endpoints(company_id,endpoint_name,endpoint_url,frequency_seconds)
-        VALUES(?,?,?,?)
-        """,
-        (company_id,endpoint_name,endpoint_url,frequency_seconds)
-    )
-    connection.commit()
-    connection.close()
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute(
+            """
+            INSERT INTO endpoints(
+                company_id,
+                endpoint_name,
+                endpoint_url,
+                frequency_seconds
+            )
+            VALUES(?,?,?,?)
+            """,
+            (
+                company_id,
+                endpoint_name,
+                endpoint_url,
+                frequency_seconds
+            )
+        )
+
+        connection.commit()
+
+    finally:
+        connection.close()
+
+def bulk_create_endpoints(endpoints):
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("BEGIN TRANSACTION;")
+        cursor.executemany(
+            """
+            INSERT INTO endpoints(
+                company_id,
+                endpoint_name,
+                endpoint_url,
+                frequency_seconds
+            )
+            VALUES(?,?,?,?)
+            """,
+            endpoints
+        )
+        connection.commit()
+    except Exception as e:
+        connection.rollback()
+        raise e
+    finally:
+        connection.close()
 
 def get_endpoints():
     connection=get_connection()

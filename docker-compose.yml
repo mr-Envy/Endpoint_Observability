@@ -1,14 +1,95 @@
 services:
+  redis:
+    image: redis:7-alpine
+    volumes:
+    - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    ports:
+    - "6379:6379"
+  api:
+    build: .
+    container_name: api
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8001/docs')"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: uvicorn api:app --host 0.0.0.0 --port 8001 --no-access-log
+    environment:
+    - PYTHONUNBUFFERED=1
+    depends_on:
+      redis :
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    ports:
+    - "8001:8001"
+    - "8003:8003"
+    volumes:
+    - ./app.db:/app/app.db
 
   endpoint-monitor:
     build: .
-    container_name: endpoint-monitor
-    ports: 
-    - "8000:8000"
+    environment:
+    - MAX_CONCURRENT_PROBES=1500
+    - PYTHONUNBUFFERED=1
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    depends_on:
+      redis :
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    ports:
+    - "8000"
+    volumes:
+    - ./app.db:/app/app.db
+
+  target1:
+    build: ./target
+    container_name: target1
+    command: uvicorn targets:app --host 0.0.0.0 --port 8002 --no-access-log --workers 4 --timeout-keep-alive 60
+  target2:
+    build: ./target
+    container_name: target2
+    command: uvicorn targets:app --host 0.0.0.0 --port 8002 --no-access-log --workers 4 --timeout-keep-alive 60
+
+  target3:
+    build: ./target
+    container_name: target3
+    command: uvicorn targets:app --host 0.0.0.0 --port 8002 --no-access-log --workers 4 --timeout-keep-alive 60
+
+  target4:
+    build: ./target
+    container_name: target4
+    command: uvicorn targets:app --host 0.0.0.0 --port 8002 --no-access-log --workers 4 --timeout-keep-alive 60
+
+  target5:
+    build: ./target
+    container_name: target5
+    command: uvicorn targets:app --host 0.0.0.0 --port 8002 --no-access-log --workers 4 --timeout-keep-alive 60
 
   prometheus:
     image: prom/prometheus
     container_name: prometheus
+    command:
+    - "--config.file=/etc/prometheus/prometheus.yml"
+    - "--storage.tsdb.retention.time=24h"
     ports:
      - "9090:9090"
 
@@ -25,3 +106,22 @@ services:
     - "3001:3000"
     depends_on:
     - prometheus
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg17
+    container_name: timescaledb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d observability"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    environment:
+      - POSTGRES_DB=observability
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+    ports:
+    - "5432:5432"
+
+volumes:
+  redis-data:
