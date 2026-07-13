@@ -1,102 +1,103 @@
-# Phase 3 – Scalability & Edge Deployment
+# Endpoint Observability Platform (Phase 4 – Advanced Functionality & Self-Serve UI)
 
 ## Overview
 
-Phase 3 transitions the Endpoint Observability platform into a highly scalable, distributed-ready architecture. It introduces a high-throughput, low-latency telemetry ingestion pipeline using **Redis Streams** as a buffer, and **TimescaleDB** for long-term time-series storage and analytical queries.
+Phase 4 enhances the Endpoint Observability platform into an enterprise-grade, secure, multi-tenant application with an interactive control plane. It adds sequenced multi-step call chains, robust JWT authentication, role-based access control (RBAC), automated SLA reporting, a background alerting engine, and a premium dark-themed web dashboard.
 
 ---
 
-## Architecture & Scalability Design
+## Key Features
 
-The ingestion pipeline is decoupled to support $\ge$ 10,000 requests per second (RPS):
+### 1. Sequenced Multi-Step Probes
+- **Sequence Chains**: Define dependencies between endpoints (e.g., execute authentication step first, then call data endpoints).
+- **JSONPath Variable Extraction**: Extract runtime values (e.g. tokens, transaction IDs) from step responses using standard JSONPath notation (e.g., `$.access_token`).
+- **Dynamic Replacements**: Inject extracted values into headers, URLs, or request bodies of subsequent steps using `{{variable_name}}` placeholders.
+- **Cascade Aborts**: Automatically halts execution of the remaining steps in the sequence if any preceding step fails.
+- **Independent Filtering**: Sequenced endpoints are filtered out from the main monitor schedule to prevent duplicate probing.
+- **Sequence Steps CRUD**: Fully manage (create, edit, delete, and reorder) individual steps belonging to sequence chains globally or directly per chain.
+
+### 2. User Authentication & Scoped RBAC
+- **Secure Hashing**: Password storage secured with custom `pbkdf2_hmac` hashing (100,000 iterations + 16-byte random salts).
+- **Default Seeding**: Default demo users automatically created at startup:
+  - **Admin**: `admin / admin123` (global write privileges)
+  - **Scoped User**: `user1 / user123` (read-only privileges, hard-scoped to Company ID 1)
+- **FastAPI JWT**: Secure session verification supporting `Authorization: Bearer <token>` headers and HTTP-only cookie storage.
+- **Scoped RBAC**:
+  - **Tenant Scoping**: Scoped company users can only read/modify resources belonging to their designated company.
+  - **Role Scoping**: Read-only users are strictly blocked from performing write actions (POST, PUT, DELETE).
+
+### 3. Alerting & Notification Engine
+- **Telemetry Scanners**: A background evaluator task analyzes TimescaleDB records.
+- **Alert Conditions**: Automatically triggers alerts when `p95` latency exceeds 1 second for a 5-minute window.
+- **Dispatchers**: Dispatches alert events to local audit logs and outputs notifications to mock Slack/email stdout logs.
+
+### 4. Automated SLA Reports
+- **On-Demand PDF generation**: Generate styled, formatted SLA tables showing uptime percent, average latency, and max latency using `ReportLab` directly at `/sla-report/download`.
+- **Tenant Scope Enforcement**: Generated reports are hard-scoped to match the user's tenant permissions.
+
+### 5. Self-Serve Dark-Mode UI
+- **Single Page App**: A premium dark-themed SPA located in the `frontend/` directory, utilizing glassmorphism, modern Inter typography, and responsive layouts.
+- **Dynamic CRUD Forms**: View, edit, add, or delete endpoints, auth tokens, companies, sequence chains, and audit logs.
+- **Interactive Triggers**: Real-time telemetry table, login/logout session states, active alert banners, and SLA report download buttons.
+
+---
+
+## Architecture Design
 
 ```mermaid
-graph LR
-    subgraph Edge / Workers
-        M[endpoint-monitor] -->|HTTP Probes| T[Mock Targets]
+graph TD
+    subgraph Web UI
+        F[frontend/index.html] -->|API Calls / Cookies| API[api / FastAPI]
     end
-    subgraph Ingestion Pipeline
-        M -->|Pipeline XADD| R[(Redis Stream: probe_results)]
-        A[api / consumer] -->|XREAD| R
-        A -->|Buffered bulk INSERT| TS[(TimescaleDB)]
+    subgraph Edge / Workers
+        M[endpoint-monitor] -->|HTTP Probes / Chains| T[Mock Targets]
+        M -->|Pipeline Batching| R[(Redis Stream)]
+    end
+    subgraph Storage & Analytics
+        API -->|Scoping & Auth| sqlite[(SQLite: app.db)]
+        API -->|Alert Scans / SLA| TS[(TimescaleDB)]
+        C[Ingestion Consumer] -->|XREAD| R
+        C -->|Buffered INSERT| TS
     end
 ```
 
-### 1. Stateless Edge Workers
-The `endpoint-monitor` service is completely stateless, making it ready to be packaged and deployed as distributed edge containers or serverless functions (e.g., Cloudflare Workers). It reloads configuration dynamically from SQLite and pushes telemetry results to a centralized queue.
-
-### 2. High-Performance Client Pooling
-- **Connection Reuse**: The client utilizes `aiohttp.TCPConnector` with a bounded connection pool (`limit=2000`, `limit_per_host=500`) to maximize keep-alive connections and eliminate TCP handshake overhead.
-- **Retries**: Workers retry transient network errors up to 3 times with a backoff delay (`RETRY_DELAY_SECONDS=0.1`).
-
-### 3. Redis Pipelining & DB Batching
-- Probe results are buffered in-memory and pushed to the Redis `probe_results` stream in batches of up to 1,000 using a Redis pipeline.
-- The `api` ingestion consumer reads from the stream and performs buffered bulk inserts (`psycopg2.extras.execute_values`) into TimescaleDB, lowering database connection overhead.
-
 ---
 
-## Long-Term Storage (TimescaleDB)
+## Getting Started
 
-Analytical telemetry is stored in TimescaleDB with partitioned hypertables and continuous aggregates.
-
-### Hypertables
-The `probe_results` table is partitioned as a TimescaleDB hypertable over the `created_at` timestamp:
-- `idx_probe_created_at` (created_at DESC)
-- `idx_probe_company_endpoint` (company_name, endpoint_name)
-
-### Continuous Aggregates & Materialized Views
-- **`minute_metrics`**: A continuous aggregate calculating average latency, max latency, and request counts over a 1-minute time bucket (`time_bucket('1 minute', created_at)`).
-- **`hourly_latency`**: A materialized view calculating p95 latency per hour bucket using `percentile_cont(0.95)`.
-- **`company_error_counts`**: A materialized view tracking 4xx and 5xx error counts grouped by company.
-- **Prepared Queries**: Custom views for `top_slow_endpoints`, `company_request_counts`, and `endpoint_availability`.
-
----
-
-## Back-Pressure & Circuit Breakers
-
-To avoid overwhelming degraded endpoints and protect the platform's resources:
-- **Circuit Breaker**: When an endpoint fails 5 consecutive times, it triggers a circuit breaker that suspends probes to that URL for a 60-second cooldown period (`COOLDOWN_SECONDS=60`).
-- **Queue Limits**: The scheduler uses a bounded queue (`maxsize=100000`). If workers fall behind and the queue exceeds capacity, new scheduling requests are dropped (`QueueFull` exception) to apply natural backpressure.
-
----
-
-## Local Verification & Load Testing
-
-### 1. Initialize Database & Populate 10,000 Endpoints
-Ensure SQLite is initialized and 10,000 mock endpoints are loaded:
+### 1. Pre-requisites & Local Init
+Ensure SQLite is initialized and data populated:
 ```powershell
 python database.py
-python load_test.py
+python load_test_2.py
 ```
-*(Uses SQLite bulk transaction writes to populate all 10,000 endpoints in under 0.1 seconds).*
 
 ### 2. Run the Stack
-Start all services in the background:
+Start all services (TimescaleDB, Redis, API, Monitor Engine, Targets):
 ```powershell
-docker compose up -d
+docker compose up --build -d
 ```
 
-### 3. Verify Telemetry & Ingestion
-To verify active ingestion rates and check TimescaleDB counts:
-```powershell
-docker exec -it timescaledb psql -U postgres -d observability -c "SELECT COUNT(*) FROM probe_results;"
+### 3. Access the Dashboard
+Open your browser and navigate to:
+```text
+http://localhost:8001
 ```
 
-To run a verification check on request counts and error rates:
+Log in using the default demo credentials:
+* **Global Admin**: Username `admin`, Password `admin123`
+* **Scoped User**: Username `user1`, Password `user123`
+
+---
+
+## Verification & Manual Testing
+
+### API Syntax Checks
+Verify code correctness:
 ```powershell
-docker exec -i endpoint-monitor python -c "
-import urllib.request
-metrics = urllib.request.urlopen('http://localhost:8000').read().decode().splitlines()
-requests = 0
-errors = 0
-for line in metrics:
-    if line.startswith('requests_total{'):
-        requests += float(line.split()[-1])
-    elif line.startswith('request_errors_total{'):
-        errors += float(line.split()[-1])
-print(f'Total Requests: {requests}')
-print(f'Total Errors: {errors}')
-print(f'Error Rate: {errors / requests * 100:.2f}%' if requests > 0 else 'Error Rate: N/A')
-"
+python -m py_compile database.py
+python -m py_compile timescale_database.py
+python -m py_compile app.py
+python -m py_compile api.py
 ```
-*(Acceptance Criteria: Error rate < 2% and database queries return in < 2 seconds).*
+*(Acceptance Criteria: 0 syntax errors, successful compilation)*

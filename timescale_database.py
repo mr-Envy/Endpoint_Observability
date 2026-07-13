@@ -298,3 +298,97 @@ if __name__=="__main__":
     create_error_counts_view()
 
     print("TimescaleDB setup complete")
+
+def get_weekly_sla_report_data():
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT
+                company_name,
+                endpoint_name,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 400) / COUNT(*), 2) AS uptime_pct,
+                AVG(latency_ms) AS avg_latency,
+                MAX(latency_ms) AS max_latency
+            FROM probe_results
+            WHERE created_at >= NOW() - INTERVAL '7 days'
+            GROUP BY company_name, endpoint_name;
+            """
+        )
+        data = cursor.fetchall()
+        
+        if not data:
+            cursor.execute(
+                """
+                SELECT
+                    company_name,
+                    endpoint_name,
+                    ROUND(100.0 * COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 400) / COUNT(*), 2) AS uptime_pct,
+                    AVG(latency_ms) AS avg_latency,
+                    MAX(latency_ms) AS max_latency
+                FROM probe_results
+                GROUP BY company_name, endpoint_name;
+                """
+            )
+            data = cursor.fetchall()
+            
+        return [
+            {
+                "company_name": r[0],
+                "endpoint_name": r[1],
+                "uptime_pct": float(r[2]) if r[2] is not None else 0.0,
+                "avg_latency": float(r[3]) if r[3] is not None else 0.0,
+                "max_latency": float(r[4]) if r[4] is not None else 0.0
+            }
+            for r in data
+        ]
+    finally:
+        release_connection(connection)
+
+def check_alert_conditions():
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT
+                company_name,
+                endpoint_name,
+                percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) as p95
+            FROM probe_results
+            WHERE created_at >= NOW() - INTERVAL '5 minutes'
+            GROUP BY company_name, endpoint_name
+            HAVING percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) > 1000
+            """
+        )
+        alerts = cursor.fetchall()
+        return alerts
+    except Exception as e:
+        print(f"Failed to query alert conditions: {e}")
+        return []
+    finally:
+        release_connection(connection)
+
+def get_latest_endpoint_metrics():
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            SELECT company_name, endpoint_name, status_code, latency_ms
+            FROM (
+                SELECT company_name, endpoint_name, status_code, latency_ms,
+                       ROW_NUMBER() OVER (PARTITION BY company_name, endpoint_name ORDER BY created_at DESC) as rn
+                FROM probe_results
+            ) t
+            WHERE rn = 1;
+            """
+        )
+        rows = cursor.fetchall()
+        return {(row[0], row[1]): (row[2], row[3]) for row in rows}
+    except Exception as e:
+        print(f"Failed to query latest endpoint metrics: {e}")
+        return {}
+    finally:
+        release_connection(connection)

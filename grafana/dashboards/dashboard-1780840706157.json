@@ -304,7 +304,7 @@
                       "spec": {
                         "editorMode": "code",
                         "expr": "sum(\r\n  rate(request_errors_total[1m])\r\n) by (company_name)",
-                        "legendFormat": "{{company_name}}",
+                        "legendFormat": "{{endpoint_names}}",
                         "range": true
                       }
                     },
@@ -522,10 +522,10 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "topk(\r\n  5,\r\n  avg by (company_name, endpoint_name)(\r\n    rate(request_latency_milliseconds_sum[1m])\r\n    /\r\n    rate(request_latency_milliseconds_count[1m])\r\n  )\r\n)",
+                        "expr": "topk(\r\n  5,\r\n  avg by (company_name, endpoint_name, endpoint_url)(\r\n    rate(request_latency_milliseconds_sum[1m])\r\n    /\r\n    rate(request_latency_milliseconds_count[1m])\r\n  )\r\n)",
                         "format": "table",
                         "instant": true,
-                        "legendFormat": "{{company_name}} - {{endpoint_name}}",
+                        "legendFormat": "{{company_name}}",
                         "range": false
                       }
                     },
@@ -770,7 +770,7 @@
       "timezone": "browser",
       "from": "now-5m",
       "to": "now",
-      "autoRefresh": "",
+      "autoRefresh": "5s",
       "autoRefreshIntervals": [
         "5s",
         "10s",
@@ -786,7 +786,7 @@
       "hideTimepicker": false,
       "fiscalYearStartMonth": 0
     },
-    "title": "Dashboard",
+    "title": "Phase 2 - Prometheus Telemetry Dashboard",
     "variables": [],
     "preferences": {
       "layout": {

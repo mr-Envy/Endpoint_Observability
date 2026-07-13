@@ -1,0 +1,46 @@
+apiVersion: 1
+
+datasources:
+  # Prometheus DataSource for Phase 2 Dashboards
+  - name: cfof2epf4dce8d
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: false
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  # PostgreSQL / TimescaleDB DataSource for Phase 3 Dashboards
+  - name: dfpdurthrqygwd
+    type: postgres
+    access: proxy
+    url: timescaledb:5432
+    user: postgres
+    secureJsonData:
+      password: postgres
+    jsonData:
+      database: observability
+      sslmode: disable
+      connMaxLifetime: 14400
+      maxOpenConns: 100
+      maxIdleConns: 100
+      timescaledb: true
+    isDefault: false
+  - name: PostgreSQL
+    type: postgres
+    access: proxy
+    url: timescaledb:5432
+    user: postgres
+    secureJsonData:
+      password: postgres
+    jsonData:
+      database: observability
+      sslmode: disable
+      connMaxLifetime: 14400
+      maxOpenConns: 100
+      maxIdleConns: 100
+      timescaledb: true
+    isDefault: false

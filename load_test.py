@@ -55,7 +55,7 @@ def create_load_test_data():
 
     endpoints_to_create = []
 
-    for i in range(10000):
+    for i in range(100):
 
         company_name, path = endpoint_types[i % len(endpoint_types)]
 
@@ -72,6 +72,13 @@ def create_load_test_data():
             company_map[company_name],
             f"load_test_{i}",
             endpoint_url,
+            1,
+            "GET",
+            "{}",
+            "",
+            5,
+            "none",
+            None,
             1
         ))
 

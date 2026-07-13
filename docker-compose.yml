@@ -38,6 +38,10 @@ services:
     - "8003:8003"
     volumes:
     - ./app.db:/app/app.db
+    - ./frontend:/app/frontend
+    - ./api.py:/app/api.py
+    - ./database.py:/app/database.py
+    - ./app.py:/app/app.py
 
   endpoint-monitor:
     build: .
@@ -59,6 +63,8 @@ services:
     - "8000"
     volumes:
     - ./app.db:/app/app.db
+    - ./app.py:/app/app.py
+    - ./database.py:/app/database.py
 
   target1:
     build: ./target
@@ -104,6 +110,14 @@ services:
     container_name: grafana
     ports:
     - "3001:3000"
+    environment:
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_AUTH_ANONYMOUS_ORG_NAME=Main Org.
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
     depends_on:
     - prometheus
 
