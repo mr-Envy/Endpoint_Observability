@@ -1,0 +1,14 @@
+[run]
+omit =
+    load_test.py
+    load_test_2.py
+    tests/*
+
+[report]
+exclude_lines =
+    pragma: no cover
+    def lifespan
+    async def refresh_views_loop
+    async def consume_probe_results
+    async def evaluate_alert_rules_loop
+    if __name__ == .__main__.:

@@ -957,7 +957,7 @@ def delete_user(user_id):
 def get_all_probe_chain_steps():
     connection = get_connection()
     cursor = connection.cursor()
-    cursor.execute("SELECT id, chain_id, endpoint_id, step_number, extract_json_path, store_as FROM probe_chain_steps")
+    cursor.execute("SELECT id, chain_id, step_number, endpoint_id, extract_json_path, store_as FROM probe_chain_steps")
     rows = cursor.fetchall()
     connection.close()
     return rows

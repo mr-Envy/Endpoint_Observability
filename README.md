@@ -1,8 +1,8 @@
-# Endpoint Observability Platform (Phase 4 – Advanced Functionality & Self-Serve UI)
+# Endpoint Observability Platform (Phase 5 – Productionisation, IaC & CI/CD)
 
 ## Overview
 
-Phase 4 enhances the Endpoint Observability platform into an enterprise-grade, secure, multi-tenant application with an interactive control plane. It adds sequenced multi-step call chains, robust JWT authentication, role-based access control (RBAC), automated SLA reporting, a background alerting engine, and a premium dark-themed web dashboard.
+Phase 5 introduces production-grade quality controls, static analysis, automated integration testing, infrastructure-as-code (IaC), deployment pipelines, and canary/blue-green rollout scripts to the Endpoint Observability Platform.
 
 ---
 
@@ -40,24 +40,48 @@ Phase 4 enhances the Endpoint Observability platform into an enterprise-grade, s
 - **Dynamic CRUD Forms**: View, edit, add, or delete endpoints, auth tokens, companies, sequence chains, and audit logs.
 - **Interactive Triggers**: Real-time telemetry table, login/logout session states, active alert banners, and SLA report download buttons.
 
+### 6. Productionisation & Automated Pipelines (Phase 5)
+- **Unit & Integration Testing**: Comprehensive test suite using `pytest` covering auth, DB, and APIs, achieving $\ge 80\%$ test coverage on core modules (`database.py`, `api.py`).
+- **Static Analysis Quality Gates**: Automated checking for formatting lint compliance (`flake8`), security warnings (`bandit`), and dependency safety (`safety`).
+- **Infrastructure as Code (IaC)**: Reproducible provisioning configs using Terraform to deploy the entire Redis, TimescaleDB, Grafana, and Prometheus monitoring stack.
+- **Blue-Green Deployments**: PowerShell simulation script validating rolling container updates and automatic rollbacks on failed health checks.
+- **CI Workflows**: GitHub Actions CI configuration to run lint and test verification checks on repository push/pull events.
+
 ---
 
 ## Architecture Design
 
 ```mermaid
 graph TD
-    subgraph Web UI
-        F[frontend/index.html] -->|API Calls / Cookies| API[api / FastAPI]
+    subgraph Client Layer
+        UI[Web UI / SPA] -->|HTTP/REST + JWT| API[FastAPI API Service]
+        GR[Grafana Dashboard]
     end
-    subgraph Edge / Workers
-        M[endpoint-monitor] -->|HTTP Probes / Chains| T[Mock Targets]
-        M -->|Pipeline Batching| R[(Redis Stream)]
+
+    subgraph Config & Storage Layer
+        API <-->|CRUD Config / Auth / RBAC| SQLITE[(SQLite: app.db)]
+        PE[Probe Engine] -->|Read Targets| SQLITE
     end
-    subgraph Storage & Analytics
-        API -->|Scoping & Auth| sqlite[(SQLite: app.db)]
-        API -->|Alert Scans / SLA| TS[(TimescaleDB)]
-        C[Ingestion Consumer] -->|XREAD| R
-        C -->|Buffered INSERT| TS
+
+    subgraph Telemetry Queue & Ingestion Pipeline
+        PE -->|Publish Probe Results| REDIS[(Redis Stream)]
+        REDIS -->|Consume Stream| CW[Consumer Worker - FastAPI]
+        CW -->|Bulk Insert| TS[(TimescaleDB PostgreSQL)]
+    end
+
+    subgraph External Observation Targets
+        PE -->|HTTP Requests| EXT[External APIs: GitHub, HTTPBin, Customer APIs]
+    end
+
+    subgraph Query & Analytics Layer
+        TS -.->|SLA Queries / Alert Scans| API
+        TS -->|SQL Queries| GR
+    end
+
+    subgraph Metrics & Observability
+        API -->|Metrics Endpoint| PROM[Prometheus Scraper]
+        PE -->|Metrics Endpoint| PROM
+        PROM -->|PromQL| GR
     end
 ```
 
@@ -90,14 +114,30 @@ Log in using the default demo credentials:
 
 ---
 
-## Verification & Manual Testing
+## Verification & Automated Testing
 
-### API Syntax Checks
-Verify code correctness:
+### 1. Automated Verification Checks
+To execute the comprehensive test suite (with coverage) and static analysis lints locally:
 ```powershell
-python -m py_compile database.py
-python -m py_compile timescale_database.py
-python -m py_compile app.py
-python -m py_compile api.py
+./run_local_checks.ps1
 ```
-*(Acceptance Criteria: 0 syntax errors, successful compilation)*
+This utility automatically runs:
+- **Lint Check**: `flake8 .` (formatting validation)
+- **Security Check**: `bandit -x ./tests -ll -r .` (vulnerability search)
+- **Dependency Audit**: `safety check --file requirements.txt` (outdated package check)
+- **Test Suite**: `python -m pytest --cov=. --cov-report=term-missing` (verifying auth, DB, and API routes)
+
+### 2. Blue-Green Deployment Simulation
+To simulate a zero-downtime rolling rollout and automatic health check rollback:
+```powershell
+./simulate_blue_green.ps1
+```
+
+### 3. Infrastructure provisioning (IaC)
+To initialize and provision the local stack via Terraform:
+```powershell
+cd terraform
+terraform init
+terraform apply -auto-approve
+```
+

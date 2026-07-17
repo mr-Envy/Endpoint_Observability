@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /api/
+Disallow: /audit-logs
+Disallow: /sla-report/
+Disallow: /login
+Disallow: /logout

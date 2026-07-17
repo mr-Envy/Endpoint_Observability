@@ -22,7 +22,7 @@ from database import (
 from metrics import INGESTION_LAG, INGESTION_ERRORS
 from prometheus_client import start_http_server
 
-SECRET_KEY = os.getenv("JWT_SECRET", "default-jwt-secret-key-12345")
+SECRET_KEY = os.getenv("JWT_SECRET", "default-jwt-secret-key-12345-super-secret-key-32bytes")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
@@ -207,6 +207,10 @@ async def lifespan(app: FastAPI):
     # Initialize SQLite database and seed default users/companies
     init_sqlite_db()
     
+    if os.getenv("BYPASS_TIMESCALE") == "true":
+        yield
+        return
+        
     for attempt in range(10):
 
         try:
@@ -264,6 +268,10 @@ app.mount("/static", StaticFiles(directory="frontend"), name="static")
 @app.get("/")
 def serve_ui():
     return FileResponse("frontend/index.html")
+
+@app.get("/robots.txt")
+def serve_robots():
+    return FileResponse("frontend/robots.txt")
 
 # Authentication Routes
 @app.post("/login")

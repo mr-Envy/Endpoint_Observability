@@ -7,11 +7,12 @@ __pycache__/
 venv/
 app.db
 .env
-
+.coverage
 .vscode/
 
 grafana-data/
 prometheus-data/
 
 *.log
-
+htmlcov/
+.pytest_cache/
