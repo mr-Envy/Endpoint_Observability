@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Endpoint Observability Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="dark-mode">
+    <!-- Login Overlay -->
+    <div id="login-overlay" class="overlay">
+        <div class="login-card">
+            <h2>Sign In</h2>
+            <p>Access the Endpoint Observability Platform</p>
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" required placeholder="Enter username">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" required placeholder="Enter password">
+                </div>
+                <button type="submit" class="btn btn-primary">Login</button>
+            </form>
+            <div id="login-error" class="error-msg"></div>
+            <div class="demo-credentials">
+                <small>Demo Admin: <strong>admin / admin123</strong></small><br>
+                <small>Demo Scoped User: <strong>user1 / user123</strong></small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div id="app-container" class="app-container hidden">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="logo">
+                <span class="logo-icon">⚡</span>
+                <h2>EnvyOps</h2>
+            </div>
+            <nav class="nav-menu">
+                <div class="sidebar-section-title">Overview</div>
+                <a href="#" class="nav-item active" data-view="dashboard">📊 Dashboard</a>
+                
+                <div class="sidebar-section-title">Management</div>
+                <a href="#" class="nav-item" data-view="companies">🏢 Companies</a>
+                <a href="#" class="nav-item" data-view="endpoints">🔗 Endpoints</a>
+                <a href="#" class="nav-item" data-view="tokens">🔑 Auth Tokens</a>
+                <a href="#" class="nav-item" data-view="chains">⛓️ Sequences</a>
+                <a href="#" class="nav-item" data-view="steps">⚙️ Sequence Steps</a>
+                
+                <div class="sidebar-section-title">Monitoring</div>
+                <a href="#" class="nav-item" data-view="audit">📜 Audit Logs</a>
+            </nav>
+            <div class="user-profile">
+                <div class="user-info">
+                    <span id="user-display-name">Username</span>
+                    <span id="user-display-role" class="badge">Role</span>
+                </div>
+                <button id="logout-btn" class="btn btn-danger btn-sm">Logout</button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content" style="position: relative;">
+            <!-- Loading Spinner -->
+            <div id="loading-overlay" class="loading-overlay hidden">
+                <div class="loading-box">
+                    <div class="spinner"></div>
+                    <div style="font-weight: 600; font-size: 0.9rem; color: var(--text-primary);">Loading dashboard...</div>
+                </div>
+            </div>
+
+            <header class="content-header">
+                <div>
+                    <h1 id="view-title">Dashboard</h1>
+                    <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">Real-time service health, latency metrics, and API gateway telemetry.</p>
+                </div>
+                <div class="header-actions">
+                    <button id="trigger-report-btn" class="btn btn-secondary">📥 SLA Report</button>
+                    <span id="tenant-scope-badge" class="badge badge-scope">Scope: Global</span>
+                </div>
+            </header>
+
+            <!-- Alerts Container -->
+            <div id="alerts-banner" class="alerts-banner hidden">
+                <div class="alert-title">🔴 High Latency Alert</div>
+                <div class="alert-details-grid">
+                    <span class="label">Endpoint:</span>
+                    <span id="alert-endpoint-val" class="value">/orders</span>
+                    <span class="label">Latency:</span>
+                    <span id="alert-latency-val" class="value" style="color: var(--status-error);">1542 ms</span>
+                    <span class="label">Since:</span>
+                    <span id="alert-since-val" class="value">09:42 AM</span>
+                </div>
+            </div>
+
+            <!-- Views -->
+            <div id="view-container">
+                <!-- Dashboard View -->
+                <section id="view-dashboard" class="view">
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon">🖥️</span>
+                                <span class="stat-trend trend-up">Stable</span>
+                            </div>
+                            <div class="stat-value" id="stat-system-status">Operational</div>
+                            <div class="stat-label">System Status</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon">🔗</span>
+                                <span class="stat-trend trend-up" id="stat-trend-endpoints">↑ Active</span>
+                            </div>
+                            <div class="stat-value" id="stat-total-endpoints">0</div>
+                            <div class="stat-label">Monitored Endpoints</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon">⏱️</span>
+                                <span class="stat-trend trend-stable">p95 metric</span>
+                            </div>
+                            <div class="stat-value text-success" id="stat-avg-latency">0 ms</div>
+                            <div class="stat-label">Average Latency</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon">📈</span>
+                                <span class="stat-trend trend-up">● Online</span>
+                            </div>
+                            <div class="stat-value text-success" id="stat-success-rate">100%</div>
+                            <div class="stat-label">Success Rate (Uptime)</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon">⛓️</span>
+                                <span class="stat-trend trend-stable" id="stat-trend-sequences">Live</span>
+                            </div>
+                            <div class="stat-value" id="stat-active-sequences">0</div>
+                            <div class="stat-label">Active Sequences</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-card-header">
+                                <span class="stat-icon icon-danger">🚨</span>
+                                <span class="stat-trend trend-down" id="stat-trend-alerts">0 Active</span>
+                            </div>
+                            <div class="stat-value text-danger" id="stat-active-alerts">0</div>
+                            <div class="stat-label">Triggered Alerts</div>
+                        </div>
+                    </div>
+
+                    <div class="card margin-top">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+                            <h3 style="margin-bottom: 0;">Active Probe Target Telemetry</h3>
+                            <div class="search-container" style="margin-bottom: 0;">
+                                <input type="text" id="dashboard-search" placeholder="Search endpoints...">
+                            </div>
+                        </div>
+                        <div class="table-container">
+                            <table id="dashboard-table">
+                                <thead>
+                                    <tr>
+                                        <th>Company</th>
+                                        <th>API Gateway</th>
+                                        <th>URL</th>
+                                        <th>Method</th>
+                                        <th>Status</th>
+                                        <th>Latency</th>
+                                        <th>Frequency</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dashboard-table-body">
+                                    <!-- Dynamic Rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+
+                </section>
+
+                <!-- CRUD Views (Companies, Endpoints, Tokens, Chains, Audit) -->
+                <section id="view-crud" class="view hidden">
+                    <div class="crud-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+                        <div class="search-container" style="margin-bottom: 0;">
+                            <input type="text" id="crud-search" placeholder="Search...">
+                        </div>
+                        <button id="btn-add-new" class="btn btn-primary">+ Add New</button>
+                    </div>
+                    <div class="card margin-top">
+                        <div class="table-container">
+                            <table id="crud-table">
+                                <thead id="crud-table-head"></thead>
+                                <tbody id="crud-table-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Form (For CRUD operations) -->
+    <div id="modal-container" class="modal-container hidden" style="z-index: 3000;">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="modal-title">Form</h3>
+                <span id="modal-close" class="modal-close-btn">&times;</span>
+            </div>
+            <form id="modal-form" class="modal-form">
+                <!-- Dynamically injected fields -->
+                <div id="modal-fields-container"></div>
+                <div class="modal-actions">
+                    <button type="button" id="modal-btn-cancel" class="btn btn-secondary">Cancel</button>
+                    <button type="submit" id="modal-btn-submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    <!-- Sequence Steps Modal -->
+    <div id="steps-modal-container" class="modal-container hidden">
+        <div class="modal-card" style="max-width: 900px; width: 95%;">
+            <div class="modal-header">
+                <h3 id="steps-modal-title">Sequence Steps</h3>
+                <span id="steps-modal-close" class="modal-close-btn">&times;</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; margin-top: 1rem;">
+                <p id="steps-modal-subtitle" style="color: var(--text-secondary); margin: 0; font-weight: 500;"></p>
+                <button id="btn-add-step" class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.85rem;">+ Add Step</button>
+            </div>
+            <div class="table-container">
+                <table style="width: 100%;">
+                    <thead>
+                        <tr>
+                            <th style="width: 80px;">Step #</th>
+                            <th>Endpoint Name</th>
+                            <th>Method & URL</th>
+                            <th>Extract JSON Path</th>
+                            <th>Store As</th>
+                            <th style="width: 160px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="steps-table-body">
+                        <!-- Dynamic step rows -->
+                    </tbody>
+                </table>
+            </div>
+            <div class="modal-actions" style="margin-top: 1.5rem; display: flex; justify-content: flex-end;">
+                <button type="button" id="steps-modal-btn-close" class="btn btn-secondary" style="padding: 0.5rem 1.25rem;">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+[flake8]
+max-line-length = 120
+exclude = .git,__pycache__,build,dist,tests/*,timescale_database.py,load_test.py,load_test_2.py
+ignore = E225,E231,E302,E303,E305,W291,W293,W292,E501,E122,E127,E128,E402,E126,E123,E261,E741,W391,E275,F824,E226,F841,E272,E201
