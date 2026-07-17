@@ -16,3 +16,5 @@ prometheus-data/
 *.log
 htmlcov/
 .pytest_cache/
+documentation/SELF_STUDY_GUIDE.md
+
